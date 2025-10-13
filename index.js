@@ -120,49 +120,82 @@ app.get("/vehiculos/:cooperativaId", async (req, res) => {
 
 
 app.get('/reportes/:vehiculoId/:fecha', async (req, res) => {
-  const { vehiculoId } = req.params;
+  const { vehiculoId, fecha } = req.params;
 
   const conn = await pool.getConnection();
   try {
     const [reportes] = await conn.query(
       `SELECT 
           r.id_rubro,
+          r.id_turno,
           r.fecha,
           r.anticipotBoleteria,
           r.creditoCombustible,
           r.observaciones,
           t.hora_salida,
           t.hora_llegada,
-          a.id_chofer,
-          c.nombre AS chofer,
-          a.id_oficial,
-          o.nombre AS oficial,
-          i.vuelta_1, i.vuelta_2, i.vuelta_3, i.vuelta_4, i.sanMateo,
-          g.sello, g.despachador, g.hoja, g.agua, g.almuerzo, g.guardia,
-          g.sello_portoviejo, g.fenacotip, g.diesel_1, g.diesel_2, g.diesel_3, g.chofer AS gasto_chofer, g.otros,
-          (COALESCE(i.vuelta_1,0) + COALESCE(i.vuelta_2,0) + COALESCE(i.vuelta_3,0) + 
-     COALESCE(i.vuelta_4,0) + COALESCE(i.sanMateo,0)) AS total_ingresos,
 
-    (COALESCE(g.sello,0) + COALESCE(g.despachador,0) + COALESCE(g.hoja,0) + 
-     COALESCE(g.agua,0) + COALESCE(g.almuerzo,0) + COALESCE(g.guardia,0) + 
-     COALESCE(g.sello_portoviejo,0) + COALESCE(g.fenacotip,0) + 
-     COALESCE(g.diesel_1,0) + COALESCE(g.diesel_2,0) + COALESCE(g.diesel_3,0) + 
-     COALESCE(g.chofer,0) + COALESCE(g.otros,0)) AS total_gastos
-        FROM Rubro r
-        INNER JOIN Asignaciones a ON a.id_turno = r.id_turno
-        LEFT JOIN Turno t ON t.id_turno = r.id_turno
-        LEFT JOIN Ingresos i ON i.id_rubro = r.id_rubro
-        LEFT JOIN Gastos g ON g.id_rubro = r.id_rubro
-        LEFT JOIN Choferes c ON c.id = a.id_chofer
-        LEFT JOIN Oficiales o ON o.id = a.id_oficial
-        WHERE a.id_vehiculo = ?`,
-      [vehiculoId]
+          (SELECT c.nombre 
+             FROM Asignaciones a
+             JOIN Choferes c ON c.id = a.id_chofer
+            WHERE a.id_turno = r.id_turno 
+              AND a.id_vehiculo = ?
+            LIMIT 1) AS chofer,
+
+          (SELECT o.nombre 
+             FROM Asignaciones a
+             JOIN Oficiales o ON o.id = a.id_oficial
+            WHERE a.id_turno = r.id_turno 
+              AND a.id_vehiculo = ?
+            LIMIT 1) AS oficial,
+
+          i.vuelta_1, i.vuelta_2, i.vuelta_3, i.vuelta_4, i.sanMateo,
+
+          g.sello, g.despachador, g.hoja, g.agua, g.almuerzo, g.guardia,
+          g.sello_portoviejo, g.fenacotip, g.diesel_1, g.diesel_2, g.diesel_3, 
+          g.chofer AS gasto_chofer, g.otros,
+
+          -- Totales calculados
+          (COALESCE(i.vuelta_1,0) + COALESCE(i.vuelta_2,0) + COALESCE(i.vuelta_3,0) + 
+           COALESCE(i.vuelta_4,0) + COALESCE(i.sanMateo,0)) AS total_ingresos,
+
+          (COALESCE(g.sello,0) + COALESCE(g.despachador,0) + COALESCE(g.hoja,0) + 
+           COALESCE(g.agua,0) + COALESCE(g.almuerzo,0) + COALESCE(g.guardia,0) + 
+           COALESCE(g.sello_portoviejo,0) + COALESCE(g.fenacotip,0) + 
+           COALESCE(g.diesel_1,0) + COALESCE(g.diesel_2,0) + COALESCE(g.diesel_3,0) + 
+           COALESCE(g.chofer,0) + COALESCE(g.otros,0)) AS total_gastos,
+
+          -- Nuevo campo: balance
+          ((COALESCE(i.vuelta_1,0) + COALESCE(i.vuelta_2,0) + COALESCE(i.vuelta_3,0) + 
+            COALESCE(i.vuelta_4,0) + COALESCE(i.sanMateo,0))
+           -
+           (COALESCE(g.sello,0) + COALESCE(g.despachador,0) + COALESCE(g.hoja,0) + 
+            COALESCE(g.agua,0) + COALESCE(g.almuerzo,0) + COALESCE(g.guardia,0) + 
+            COALESCE(g.sello_portoviejo,0) + COALESCE(g.fenacotip,0) + 
+            COALESCE(g.diesel_1,0) + COALESCE(g.diesel_2,0) + COALESCE(g.diesel_3,0) + 
+            COALESCE(g.chofer,0) + COALESCE(g.otros,0))) AS balance
+
+      FROM Rubro r
+      LEFT JOIN Turno t ON t.id_turno = r.id_turno
+      LEFT JOIN Ingresos i ON i.id_rubro = r.id_rubro
+      LEFT JOIN Gastos g ON g.id_rubro = r.id_rubro
+      WHERE r.fecha = ? 
+        AND EXISTS (
+          SELECT 1 FROM Asignaciones a 
+          WHERE a.id_turno = r.id_turno 
+            AND a.id_vehiculo = ?
+        )`,
+      [vehiculoId, vehiculoId, fecha, vehiculoId]
     );
 
     const reportesFormateados = reportes.map(r => ({
       id_rubro: r.id_rubro,
       fecha: r.fecha,
-      turno: { hora_salida: r.hora_salida, hora_llegada: r.hora_llegada },
+      turno: { 
+        id_turno: r.id_turno,
+        hora_salida: r.hora_salida, 
+        hora_llegada: r.hora_llegada 
+      },
       chofer: r.chofer,
       oficial: r.oficial,
       anticipotBoleteria: r.anticipotBoleteria,
@@ -186,12 +219,37 @@ app.get('/reportes/:vehiculoId/:fecha', async (req, res) => {
       },
       ingresos_totales: r.total_ingresos,
       gastos_totales: r.total_gastos,
+      balance: r.balance  
     }));
 
     res.json(reportesFormateados);
+
   } catch (err) {
     console.error('Error al obtener reportes:', err);
     res.status(500).json({ error: 'Error al obtener reportes' });
+  } finally {
+    conn.release();
+  }
+});
+
+
+app.post('/turnos', async (req, res) => {
+  const { hora_salida, hora_llegada, id_cooperativa } = req.body;
+
+  if (!hora_salida || !hora_llegada || !id_cooperativa) {
+    return res.status(400).json({ error: 'Datos incompletos' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    const [result] = await conn.query(
+      'INSERT INTO Turno (hora_salida, hora_llegada, id_cooperativa) VALUES (?, ?, ?)',
+      [hora_salida, hora_llegada, id_cooperativa]
+    );
+    res.status(201).json({ id: result.insertId, hora_salida, hora_llegada, id_cooperativa });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al crear turno' });
   } finally {
     conn.release();
   }
@@ -278,7 +336,227 @@ app.post("/reporte", async (req, res) => {
   }
 });
 
+app.get('/ciudades', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id_ciudad, nombre FROM ciudad ORDER BY nombre');
+    res.json(rows);
+  } catch (err) {
+    console.error('Error al obtener ciudades:', err);
+    res.status(500).json({ error: 'Error al obtener ciudades' });
+  }
+});
 
+app.get('/tipos-boleto', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id_tipo_boleto, precio FROM TipoBoleto ORDER BY id_tipo_boleto');
+    res.json(rows);
+  } catch (err) {
+    console.error('Error al obtener tipos de boleto:', err);
+    res.status(500).json({ error: 'Error al obtener tipos de boleto' });
+  }
+});
+
+app.get('/semana', (req, res) => {
+  try {
+    const { fecha } = req.query; // 'YYYY-MM-DD'
+    if (!fecha) return res.status(400).json({ error: 'Parámetro fecha requerido' });
+
+    const base = new Date(fecha + 'T00:00:00'); // evitar timezone issues
+    const day = base.getUTCDay(); // 0 = dom, 1 = lun, ..., 6 = sab
+    const diffToMonday = (day === 0) ? -6 : 1 - day; // retroceder hasta lunes
+
+    const monday = new Date(base);
+    monday.setUTCDate(base.getUTCDate() + diffToMonday);
+
+    const semana = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setUTCDate(monday.getUTCDate() + i);
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      semana.push({ fecha: `${yyyy}-${mm}-${dd}`, diaIdx: i });
+    }
+
+    res.json(semana);
+  } catch (err) {
+    console.error('Error al calcular semana:', err);
+    res.status(500).json({ error: 'Error al calcular semana' });
+  }
+});
+
+
+app.get('/boletos/semana/:id_vehiculo/:id_ciudad', async (req, res) => {
+  const { id_vehiculo, id_ciudad } = req.params;
+  const fechaQuery = req.query.fecha; // ej: 2025-10-13
+
+  if (!fechaQuery) {
+    return res.status(400).json({ error: 'Parámetro fecha requerido' });
+  }
+
+  // Calcular lunes de la semana
+  const base = new Date(fechaQuery + 'T00:00:00');
+  if (isNaN(base.getTime())) {
+    return res.status(400).json({ error: 'Fecha inválida' });
+  }
+
+  const day = base.getUTCDay();
+  const diffToMonday = (day === 0) ? -6 : 1 - day;
+  const monday = new Date(base);
+  monday.setUTCDate(base.getUTCDate() + diffToMonday);
+
+  // Generar fechas lunes -> domingo
+  const semana = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setUTCDate(monday.getUTCDate() + i);
+    semana.push(d.toISOString().slice(0, 10));
+  }
+
+  try {
+    const [rows] = await pool.query(
+      `SELECT 
+          b.id_boleto,
+          b.id_tipo_boleto,
+          b.id_vehiculo,
+          b.id_ciudad,
+          b.fecha,
+          b.cantidad,
+          tbc.precio,
+          (b.cantidad * tbc.precio) AS valor_total
+       FROM Boletos b
+       JOIN TipoBoletoCiudad tbc 
+         ON b.id_ciudad = tbc.id_ciudad 
+         AND b.id_tipo_boleto = tbc.id_tipo_boleto
+       WHERE b.id_vehiculo = ? 
+         AND b.id_ciudad = ?
+         AND b.fecha IN (?)
+       ORDER BY b.fecha ASC`,
+      [id_vehiculo, id_ciudad, semana]
+    );
+
+    // Calcular totales diarios y total general
+    const totalesDiarios = {};
+    let totalGeneral = 0;
+
+    for (const r of rows) {
+      const dia = r.fecha.toISOString().slice(0, 10);
+      totalesDiarios[dia] = (totalesDiarios[dia] || 0) + Number(r.valor_total);
+      totalGeneral += Number(r.valor_total);
+    }
+
+    res.json({
+      boletos: rows,
+      totalesDiarios,
+      totalGeneral
+    });
+  } catch (err) {
+    console.error('Error al traer boletos de la semana:', err);
+    res.status(500).json({ 
+      error: 'Error al traer boletos de la semana',
+      detalles: err.message 
+    });
+  }
+});
+
+
+
+
+app.post('/boletos/semana', async (req, res) => {
+  const { id_vehiculo, id_ciudad, boletos, dias } = req.body;
+
+  if (!id_vehiculo || !id_ciudad || !Array.isArray(boletos) || !Array.isArray(dias) || dias.length !== 7) {
+    return res.status(400).json({ error: 'Payload inválido' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    for (const fila of boletos) {
+      const { id_tipo_boleto, cantidades } = fila;
+
+      if (!Array.isArray(cantidades) || cantidades.length !== 7) {
+        throw new Error('Cantidades inválidas para un tipo de boleto');
+      }
+
+      for (let i = 0; i < 7; i++) {
+        const fechaStr = dias[i];
+
+        await conn.query(
+          `INSERT INTO Boletos (id_vehiculo, id_ciudad, id_tipo_boleto, fecha, cantidad)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE cantidad = ?`,
+          [id_vehiculo, id_ciudad, id_tipo_boleto, fechaStr, cantidades[i], cantidades[i]]
+        );
+      }
+    }
+
+    await conn.commit();
+    res.status(201).json({ message: 'Boletos guardados correctamente' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Error al guardar boletos:', err);
+    res.status(500).json({ error: 'Error al guardar boletos' });
+  } finally {
+    conn.release();
+  }
+});
+
+
+
+
+
+app.get('/tipos-boleto-ciudad/:id_ciudad', async (req, res) => {
+  try {
+    const { id_ciudad } = req.params;
+    const [rows] = await pool.query(
+      `SELECT tbc.id_tipo_boleto, tbc.precio
+       FROM TipoBoletoCiudad tbc
+       WHERE tbc.id_ciudad = ?`,
+      [id_ciudad]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error al obtener tipos de boleto por ciudad:', err);
+    res.status(500).json({ error: 'Error al obtener tipos de boleto por ciudad' });
+  }
+});
+
+
+app.post('/choferes', async (req, res) => {
+  const { nombre, telefono, id_cooperativa } = req.body;
+  const conn = await pool.getConnection();
+  try {
+    const result = await conn.query(
+      "INSERT INTO choferes (nombre, telefono, id_cooperativa) VALUES (?, ?, ?)",
+      [nombre, telefono, id_cooperativa]
+    );
+    res.json({ id: result[0].insertId, nombre, telefono, id_cooperativa });
+  } catch (err) {
+    console.error("Error al crear chofer:", err);
+    res.status(500).json({ error: "Error al crear chofer" });
+  } finally {
+    conn.release();
+  }
+});
+
+app.post('/oficiales', async (req, res) => {
+  const { nombre, telefono, id_cooperativa } = req.body;
+  const conn = await pool.getConnection();
+  try {
+    const result = await conn.query(
+      "INSERT INTO oficiales (nombre, telefono, id_cooperativa) VALUES (?, ?, ?)",
+      [nombre, telefono, id_cooperativa]
+    );
+    res.json({ id: result[0].insertId, nombre, telefono, id_cooperativa });
+  } catch (err) {
+    console.error("Error al crear oficial:", err);
+    res.status(500).json({ error: "Error al crear oficial" });
+  } finally {
+    conn.release();
+  }
+});
 
 app.get("/choferes/:id_cooperativa", async (req, res) => {
   try {
@@ -309,6 +587,99 @@ app.get("/oficiales/:id_cooperativa", async (req, res) => {
   }
 });
 
+
+app.post('/vehiculos', async (req, res) => {
+  const { matricula, modelo, nombre, id_cooperativa } = req.body;
+  const conn = await pool.getConnection();
+
+  try {
+    const result = await conn.query(
+      "INSERT INTO Vehiculo (matricula, modelo, nombre, id_cooperativa) VALUES (?, ?, ?, ?)",
+      [matricula, modelo, nombre, id_cooperativa]
+    );
+
+    res.json({
+      id: result[0].insertId,
+      matricula,
+      modelo,
+      nombre,
+      id_cooperativa
+    });
+
+  } catch (err) {
+    console.error("Error al crear vehículo:", err);
+    res.status(500).json({ error: "Error al crear vehículo" });
+  } finally {
+    conn.release();
+  }
+});
+
+
+app.get('/vehiculos', async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const [rows] = await conn.query(`
+      SELECT v.id_vehiculo, v.matricula, v.modelo, v.nombre, c.nombre AS cooperativa
+      FROM Vehiculo v
+      LEFT JOIN cooperativas c ON v.id_cooperativa = c.id
+      ORDER BY v.id_vehiculo DESC
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error("Error al obtener vehículos:", err);
+    res.status(500).json({ error: "Error al obtener vehículos" });
+  } finally {
+    conn.release();
+  }
+});
+
+
+app.put('/vehiculos/:id', async (req, res) => {
+  const { id } = req.params;
+  const { matricula, modelo, nombre, id_cooperativa } = req.body;
+  const conn = await pool.getConnection();
+
+  try {
+    const [result] = await conn.query(
+      "UPDATE Vehiculo SET matricula = ?, modelo = ?, nombre = ?, id_cooperativa = ? WHERE id_vehiculo = ?",
+      [matricula, modelo, nombre, id_cooperativa, id]
+    );
+
+    if (result.affectedRows === 0) {
+      res.status(404).json({ error: "Vehículo no encontrado" });
+    } else {
+      res.json({ message: "Vehículo actualizado correctamente" });
+    }
+
+  } catch (err) {
+    console.error("Error al actualizar vehículo:", err);
+    res.status(500).json({ error: "Error al actualizar vehículo" });
+  } finally {
+    conn.release();
+  }
+});
+
+
+app.delete('/vehiculos/:id', async (req, res) => {
+  const { id } = req.params;
+  const conn = await pool.getConnection();
+
+  try {
+    const [result] = await conn.query("DELETE FROM Vehiculo WHERE id_vehiculo = ?", [id]);
+
+    if (result.affectedRows === 0) {
+      res.status(404).json({ error: "Vehículo no encontrado" });
+    } else {
+      res.json({ message: "Vehículo eliminado correctamente" });
+    }
+
+  } catch (err) {
+    console.error("Error al eliminar vehículo:", err);
+    res.status(500).json({ error: "Error al eliminar vehículo" });
+  } finally {
+    conn.release();
+  }
+});
 
 app.listen(3000, () => {
   console.log("Servidor corriendo en http://localhost:3000");
