@@ -12,9 +12,22 @@ dotenv.config();
 const app = express();
 app.use(express.json());
 
-app.use(cors());
+
+app.use(cors({
+  origin: '*',
+  methods: ['GET','POST','PUT','DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
+
+
 
 const TOKEN_KEY = process.env.TOKEN_KEY;
+
+
+app.get('/', (req, res) => {
+  res.status(200).send('Servidor de BoletosS activo y funcionando.');
+});
 
 
 app.post("/login", async (req, res) => {
@@ -681,7 +694,8 @@ app.delete('/vehiculos/:id', async (req, res) => {
   }
 });
 
-app.listen(3000, () => {
-  console.log("Servidor corriendo en http://localhost:3000");
+app.listen(3000, "0.0.0.0", () => {
+  console.log("Servidor escuchando en el puerto 3000");
 });
+
 
