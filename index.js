@@ -26,7 +26,7 @@ const TOKEN_KEY = process.env.TOKEN_KEY;
 
 
 app.get('/', (req, res) => {
-  res.status(200).send('Servidor de BoletosS activo y funcionando.');
+  res.status(200).send('Servidor activo y funcionando.');
 });
 
 
@@ -120,8 +120,8 @@ app.get("/vehiculos/:cooperativaId", async (req, res) => {
   try {
     const [vehiculos] = await pool.query(
       `SELECT id_vehiculo, matricula, modelo, nombre
-       FROM Vehiculo
-       WHERE id_cooperativa = ?`,
+       FROM vehiculo 
+       WHERE id_cooperativa = ?`,//rebrand de tabla
       [cooperativaId]
     );
     res.json(vehiculos);
@@ -149,15 +149,15 @@ app.get('/reportes/:vehiculoId/:fecha', async (req, res) => {
           t.hora_llegada,
 
           (SELECT c.nombre 
-             FROM Asignaciones a
-             JOIN Choferes c ON c.id = a.id_chofer
+             FROM asignaciones a
+             JOIN choferes c ON c.id = a.id_chofer
             WHERE a.id_turno = r.id_turno 
               AND a.id_vehiculo = ?
             LIMIT 1) AS chofer,
 
           (SELECT o.nombre 
-             FROM Asignaciones a
-             JOIN Oficiales o ON o.id = a.id_oficial
+             FROM asignaciones a
+             JOIN oficiales o ON o.id = a.id_oficial
             WHERE a.id_turno = r.id_turno 
               AND a.id_vehiculo = ?
             LIMIT 1) AS oficial,
@@ -188,13 +188,13 @@ app.get('/reportes/:vehiculoId/:fecha', async (req, res) => {
             COALESCE(g.diesel_1,0) + COALESCE(g.diesel_2,0) + COALESCE(g.diesel_3,0) + 
             COALESCE(g.chofer,0) + COALESCE(g.otros,0))) AS balance
 
-      FROM Rubro r
-      LEFT JOIN Turno t ON t.id_turno = r.id_turno
-      LEFT JOIN Ingresos i ON i.id_rubro = r.id_rubro
-      LEFT JOIN Gastos g ON g.id_rubro = r.id_rubro
+      FROM rubro r
+      LEFT JOIN turno t ON t.id_turno = r.id_turno
+      LEFT JOIN ingresos i ON i.id_rubro = r.id_rubro
+      LEFT JOIN gastos g ON g.id_rubro = r.id_rubro
       WHERE r.fecha = ? 
         AND EXISTS (
-          SELECT 1 FROM Asignaciones a 
+          SELECT 1 FROM asignaciones a 
           WHERE a.id_turno = r.id_turno 
             AND a.id_vehiculo = ?
         )`,
@@ -256,7 +256,7 @@ app.post('/turnos', async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const [result] = await conn.query(
-      'INSERT INTO Turno (hora_salida, hora_llegada, id_cooperativa) VALUES (?, ?, ?)',
+      'INSERT INTO turno (hora_salida, hora_llegada, id_cooperativa) VALUES (?, ?, ?)',
       [hora_salida, hora_llegada, id_cooperativa]
     );
     res.status(201).json({ id: result.insertId, hora_salida, hora_llegada, id_cooperativa });
@@ -273,7 +273,7 @@ app.get('/turnos', async (req, res) => {
   try {
     const [rows] = await pool.query(`
       SELECT id_turno, hora_salida, hora_llegada
-      FROM Turno
+      FROM turno
     `);
     res.json(rows);
   } catch (err) {
@@ -308,14 +308,14 @@ app.post("/reporte", async (req, res) => {
     await conn.beginTransaction();
 
     const [rubroResult] = await conn.query(
-      `INSERT INTO Rubro (fecha, anticipotBoleteria, creditoCombustible, observaciones, id_turno)
+      `INSERT INTO rubro (fecha, anticipotBoleteria, creditoCombustible, observaciones, id_turno)
        VALUES (?, ?, ?, ?, ?)`,
       [fecha, anticipotBoleteria, creditoCombustible, observaciones, id_turno]
     );
     const id_rubro = rubroResult.insertId;
 
     const [ingresoResult] = await conn.query(
-      `INSERT INTO Ingresos (id_rubro, vuelta_1, vuelta_2, vuelta_3, vuelta_4, sanMateo)
+      `INSERT INTO ingresos (id_rubro, vuelta_1, vuelta_2, vuelta_3, vuelta_4, sanMateo)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [id_rubro, vueltas[0], vueltas[1], vueltas[2], vueltas[3], vueltas[4]]
     );
@@ -333,7 +333,7 @@ app.post("/reporte", async (req, res) => {
     );
 
     await conn.query(
-      `INSERT INTO Asignaciones (id_turno, id_vehiculo, id_chofer, id_oficial, id_cooperativa)
+      `INSERT INTO asignaciones (id_turno, id_vehiculo, id_chofer, id_oficial, id_cooperativa)
        VALUES (?, ?, ?, ?, ?)`,
       [id_turno, id_vehiculo, id_chofer, id_oficial, id_cooperativa]
     );
@@ -361,7 +361,7 @@ app.get('/ciudades', async (req, res) => {
 
 app.get('/tipos-boleto', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT id_tipo_boleto, precio FROM TipoBoleto ORDER BY id_tipo_boleto');
+    const [rows] = await pool.query('SELECT id_tipo_boleto, precio FROM tipoBoleto ORDER BY id_tipo_boleto');
     res.json(rows);
   } catch (err) {
     console.error('Error al obtener tipos de boleto:', err);
@@ -437,8 +437,8 @@ app.get('/boletos/semana/:id_vehiculo/:id_ciudad', async (req, res) => {
           b.cantidad,
           tbc.precio,
           (b.cantidad * tbc.precio) AS valor_total
-       FROM Boletos b
-       JOIN TipoBoletoCiudad tbc 
+       FROM boletos b
+       JOIN tipoBoletoCiudad tbc 
          ON b.id_ciudad = tbc.id_ciudad 
          AND b.id_tipo_boleto = tbc.id_tipo_boleto
        WHERE b.id_vehiculo = ? 
@@ -497,7 +497,7 @@ app.post('/boletos/semana', async (req, res) => {
         const fechaStr = dias[i];
 
         await conn.query(
-          `INSERT INTO Boletos (id_vehiculo, id_ciudad, id_tipo_boleto, fecha, cantidad)
+          `INSERT INTO boletos (id_vehiculo, id_ciudad, id_tipo_boleto, fecha, cantidad)
            VALUES (?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE cantidad = ?`,
           [id_vehiculo, id_ciudad, id_tipo_boleto, fechaStr, cantidades[i], cantidades[i]]
@@ -525,7 +525,7 @@ app.get('/tipos-boleto-ciudad/:id_ciudad', async (req, res) => {
     const { id_ciudad } = req.params;
     const [rows] = await pool.query(
       `SELECT tbc.id_tipo_boleto, tbc.precio
-       FROM TipoBoletoCiudad tbc
+       FROM tipoBoletoCiudad tbc
        WHERE tbc.id_ciudad = ?`,
       [id_ciudad]
     );
@@ -607,7 +607,7 @@ app.post('/vehiculos', async (req, res) => {
 
   try {
     const result = await conn.query(
-      "INSERT INTO Vehiculo (matricula, modelo, nombre, id_cooperativa) VALUES (?, ?, ?, ?)",
+      "INSERT INTO vehiculo (matricula, modelo, nombre, id_cooperativa) VALUES (?, ?, ?, ?)",
       [matricula, modelo, nombre, id_cooperativa]
     );
 
@@ -633,7 +633,7 @@ app.get('/vehiculos', async (req, res) => {
   try {
     const [rows] = await conn.query(`
       SELECT v.id_vehiculo, v.matricula, v.modelo, v.nombre, c.nombre AS cooperativa
-      FROM Vehiculo v
+      FROM vehiculo v
       LEFT JOIN cooperativas c ON v.id_cooperativa = c.id
       ORDER BY v.id_vehiculo DESC
     `);
@@ -654,7 +654,7 @@ app.put('/vehiculos/:id', async (req, res) => {
 
   try {
     const [result] = await conn.query(
-      "UPDATE Vehiculo SET matricula = ?, modelo = ?, nombre = ?, id_cooperativa = ? WHERE id_vehiculo = ?",
+      "UPDATE vehiculo SET matricula = ?, modelo = ?, nombre = ?, id_cooperativa = ? WHERE id_vehiculo = ?",
       [matricula, modelo, nombre, id_cooperativa, id]
     );
 
@@ -678,7 +678,7 @@ app.delete('/vehiculos/:id', async (req, res) => {
   const conn = await pool.getConnection();
 
   try {
-    const [result] = await conn.query("DELETE FROM Vehiculo WHERE id_vehiculo = ?", [id]);
+    const [result] = await conn.query("DELETE FROM vehiculo WHERE id_vehiculo = ?", [id]);
 
     if (result.affectedRows === 0) {
       res.status(404).json({ error: "Vehículo no encontrado" });
