@@ -361,7 +361,7 @@ app.get('/ciudades', async (req, res) => {
 
 app.get('/tipos-boleto', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT id_tipo_boleto, precio FROM tipoBoleto ORDER BY id_tipo_boleto');
+    const [rows] = await pool.query('SELECT id_tipo_boleto, precio FROM tipoboleto ORDER BY id_tipo_boleto');
     res.json(rows);
   } catch (err) {
     console.error('Error al obtener tipos de boleto:', err);
@@ -438,7 +438,7 @@ app.get('/boletos/semana/:id_vehiculo/:id_ciudad', async (req, res) => {
           tbc.precio,
           (b.cantidad * tbc.precio) AS valor_total
        FROM boletos b
-       JOIN tipoBoletoCiudad tbc 
+       JOIN tipoboletociudad tbc 
          ON b.id_ciudad = tbc.id_ciudad 
          AND b.id_tipo_boleto = tbc.id_tipo_boleto
        WHERE b.id_vehiculo = ? 
@@ -525,7 +525,7 @@ app.get('/tipos-boleto-ciudad/:id_ciudad', async (req, res) => {
     const { id_ciudad } = req.params;
     const [rows] = await pool.query(
       `SELECT tbc.id_tipo_boleto, tbc.precio
-       FROM tipoBoletoCiudad tbc
+       FROM tipoboletociudad tbc
        WHERE tbc.id_ciudad = ?`,
       [id_ciudad]
     );
